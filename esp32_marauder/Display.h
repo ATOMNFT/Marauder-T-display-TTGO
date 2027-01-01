@@ -13,8 +13,29 @@
 #include <SPI.h>
 #include "SPIFFS.h"
 #include "Assets.h"
+#include "BootSplash.h"
+#include "MemoryGuard.h"
 
-#include <TFT_eSPI.h>
+#ifdef MARAUDER_POOM
+  #include "PoomDisplay.h"
+#else
+  #include <TFT_eSPI.h>
+#endif
+
+// Reject board/display configuration mismatches at compile time. A mismatched
+// TFT setup can boot normally while driving the wrong controller and pins.
+#if defined(MARAUDER_CYD_3_5_INCH) && !defined(ST7796_DRIVER)
+  #error "MARAUDER_CYD_3_5_INCH requires User_Setup_cyd_3_5_inch.h (ST7796_DRIVER)"
+#endif
+#if (defined(MARAUDER_CARDPUTER) || defined(MARAUDER_CARDPUTER_ADV)) && !defined(ST7789_2_DRIVER)
+  #error "Cardputer targets require their ST7789_2_DRIVER TFT_eSPI setup"
+#endif
+#if defined(MARAUDER_TTGO_TDISPLAY) && !defined(ST7789_2_DRIVER)
+  #error "TTGO T-Display requires User_Setup_marauder_tdisplay.h (ST7789_2_DRIVER)"
+#endif
+#if defined(MARAUDER_M5STACK_CORE2_AWS) && !defined(ILI9341_DRIVER)
+  #error "M5Stack Core2 target requires its ILI9341_DRIVER TFT_eSPI setup"
+#endif
 
 #ifdef HAS_CYD_TOUCH
   #include <XPT2046_Touchscreen.h>
@@ -22,13 +43,6 @@
 
 #ifdef HAS_CAP_TOUCH
   #include "ft6336.h"
-#endif
-
-// Added For TTGO TDISPLAY
-#ifdef MARAUDER_TTGO_TDISPLAY
-  #define STATUSBAR_FONT 2
-#else
-  #define STATUSBAR_FONT 1
 #endif
 
 // WiFi stuff
@@ -84,6 +98,12 @@ class Display
     boolean change_colour = 1;
     boolean selected = 1;
 
+    #ifdef MARAUDER_M5STACK_CORE2_AWS
+      bool core2_full_touch_input = false;
+      int8_t core2_front_button = -1;
+      uint32_t core2_front_button_seen = 0;
+    #endif
+
     void drawFrame();
 
     #ifdef SCREEN_BUFFER
@@ -92,6 +112,7 @@ class Display
     void processAndPrintString(TFT_eSPI& tft, const String& originalString);
 
   public:
+    uint32_t last_touch_ms = 0;  // millis() of the last active touch read
     Display();
     TFT_eSPI tft = TFT_eSPI();
     TFT_eSPI_Button key[BUTTON_ARRAY_LEN + 4];
@@ -108,6 +129,8 @@ class Display
     bool draw_tft = false;
     bool exit_draw = false;
     bool headless_mode = false;
+    marauder::QueueBackpressureState display_queue_pressure{
+        DISPLAY_BUFFER_LIMIT};
 
     uint8_t TOP_FIXED_AREA_2 = 48;
     uint8_t print_delay_1, print_delay_2 = 10;
@@ -138,6 +161,10 @@ class Display
     int8_t menuButton(uint16_t *x, uint16_t *y, bool pressed, bool check_hold = false);
     uint8_t updateTouch(uint16_t *x, uint16_t *y, uint16_t threshold = 600);
     bool isTouchHeld(uint16_t threshold = 600);
+    #ifdef MARAUDER_M5STACK_CORE2_AWS
+      void setFullTouchInput(bool enabled) { core2_full_touch_input = enabled; }
+      bool isFrontButtonTouch() const { return core2_front_button >= 0; }
+    #endif
     void tftDrawGraphObjects(byte x_scale);
     void tftDrawEapolColorKey(bool filter = false);
     void tftDrawColorKey();
@@ -148,7 +175,10 @@ class Display
     void tftDrawChanHopButton(bool lnd_an = true, bool en = false);
     void buildBanner(String msg, int xpos);
     void clearScreen();
+    bool queueLine(const String& line);
+    bool queueCriticalLine(const String& line);
     void displayBuffer(bool do_clear = false);
+    void drawBootSplash();
     void getTouchWhileFunction(bool pressed);
     void init();
     void RunSetup();
@@ -157,6 +187,7 @@ class Display
     void twoPartDisplay(String center_text);
     void updateBanner(String msg);
     void setCalData(bool landscape = false);
+    bool calibrateTouch();
 };
 #endif
 #endif

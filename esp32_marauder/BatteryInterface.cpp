@@ -3,8 +3,6 @@
 
 #include "BatteryInterface.h"
 #include "lang_var.h"
-#include <driver/adc.h>  // Added for MARAUDER_TTGO_TDISPLAY
-#include "esp_adc_cal.h" // Added for MARAUDER_TTGO_TDISPLAY
 BatteryInterface::BatteryInterface() {
 
 }
@@ -68,6 +66,10 @@ void BatteryInterface::RunSetup() {
             axp192_obj.begin();
         #endif
 
+        #ifdef HAS_AXP2101_GAUGE
+          this->detectAxp2101Gauge();
+        #endif
+
 
         #ifdef HAS_MAX1704X
           Wire.beginTransmission(MAX17048_ADDR);
@@ -83,12 +85,6 @@ void BatteryInterface::RunSetup() {
         #endif
 
   #endif //  other i2c
-
-    #ifdef MARAUDER_TTGO_TDISPLAY
-      adc1_config_width(ADC_WIDTH_BIT_12);
-      adc1_config_channel_atten(ADC1_CHANNEL_6, ADC_ATTEN_DB_11);  // GPIO 34
-      esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_11, ADC_WIDTH_BIT_12, 1100, &adc_chars);
-    #endif
 
     this->initTime = millis();
   #endif // HAS_BATTERY
@@ -128,6 +124,20 @@ int8_t BatteryInterface::getBatteryLevel() {
     #endif
 
 
+    #ifdef HAS_AXP2101_GAUGE
+      // Retry discovery after transient shared-I2C startup failures.
+      if (!this->has_axp2101_gauge && !this->detectAxp2101Gauge()) return -1;
+      if (this->has_axp2101_gauge) {
+        int status = this->axp2101Read(AXP2101_REG_STATUS1);
+        int percent = (status >= 0 && (status & 0x08))  // bit 3: cell fitted
+                        ? this->axp2101Read(AXP2101_REG_BAT_PERCENT) : -1;
+        // Hide the status-bar reading while no cell is fitted (or the read fails).
+        this->i2c_supported = percent >= 0;
+        if (percent < 0) return -1;
+        return percent > 100 ? 100 : (int8_t)percent;
+      }
+    #endif
+
     #ifdef HAS_MAX1704X
       if (this->has_max17048) {
         float percent = this->maxlipo.cellPercent();
@@ -148,50 +158,51 @@ int8_t BatteryInterface::getBatteryLevel() {
       }
     #endif
 
-  // ============================================================
-  // === Added MARAUDER_TTGO_TDISPLAY Battery Level Block Here ===
-  // ============================================================
-  #ifdef MARAUDER_TTGO_TDISPLAY  
-    float voltage = readBatteryVoltage();
-    Serial.print("Battery voltage read: ");
-    Serial.println(voltage); // Confirmation print
-
-    if (voltage >= 4.1) return 100;
-    else if (voltage >= 3.95) return 75;
-    else if (voltage >= 3.8) return 50;
-    else if (voltage >= 3.6) return 25;
-    else return 0;
-  #endif
-
   #endif // HAS_BATTERY
 
   return -1;
 }
 
-// =================================================================
-// === Added full MARAUDER_TTGO_TDISPLAY ADC voltage read function ===
-// =================================================================
-  #ifdef MARAUDER_TTGO_TDISPLAY
-  float BatteryInterface::readBatteryVoltage() {
-    uint32_t raw = 0;
-    const int samples = 20;
+// #endif // HAS_BATTERY
 
-    for (int i = 0; i < samples; i++) {
-      raw += adc1_get_raw(ADC1_CHANNEL_6);  // GPIO 34
-      delay(2);
-    }
-
-    raw /= samples;
-    uint32_t voltage_mv = esp_adc_cal_raw_to_voltage(raw, &adc_chars);  // calibrated mV
-    float battery_voltage = (voltage_mv / 1000.0) * 2.02;  // Adjust as needed
-
-    Serial.print("Raw ADC: ");
-    Serial.println(raw);
-    Serial.print("Calibrated voltage: ");
-    Serial.print(battery_voltage);
-    Serial.println(" V");
-
-    return battery_voltage;
+#ifdef HAS_AXP2101_GAUGE
+bool BatteryInterface::detectAxp2101Gauge() {
+  if (this->axp2101Read(AXP2101_REG_CHIP_ID) != AXP2101_CHIP_ID) {
+    this->i2c_supported = false;
+    return false;
   }
-  #endif
-  
+
+  int ctrl = this->axp2101Read(AXP2101_REG_GAUGE_CTRL);
+  if (ctrl < 0) {
+    this->i2c_supported = false;
+    return false;
+  }
+  if (!(ctrl & 0x08)) {
+    Wire.beginTransmission(AXP2101_GAUGE_ADDR);
+    Wire.write(AXP2101_REG_GAUGE_CTRL);
+    Wire.write((uint8_t)(ctrl | 0x08));
+    if (Wire.endTransmission() != 0) {
+      this->i2c_supported = false;
+      return false;
+    }
+    const int enabledCtrl = this->axp2101Read(AXP2101_REG_GAUGE_CTRL);
+    if (enabledCtrl < 0 || (enabledCtrl & 0x08) == 0) {
+      this->i2c_supported = false;
+      return false;
+    }
+  }
+  if (!this->has_axp2101_gauge) Serial.println(F("Detected AXP2101"));
+  this->has_axp2101_gauge = true;
+  this->i2c_supported = true;
+  return true;
+}
+
+// One-byte register read from the AXP2101; -1 on any I2C error.
+int BatteryInterface::axp2101Read(uint8_t reg) {
+  Wire.beginTransmission(AXP2101_GAUGE_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return -1;
+  if (Wire.requestFrom(AXP2101_GAUGE_ADDR, 1) != 1) return -1;
+  return Wire.read();
+}
+#endif
