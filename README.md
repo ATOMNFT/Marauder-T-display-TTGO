@@ -11,7 +11,7 @@
 <div align="left">
 
 
-## ⬆ TTGO T-Display 1.22.0in Update Highlights 12/31/26 ⬆ <br> Added New v1.22.0!
+## ⬆ TTGO T-Display 1.14in Update Highlights 12/31/26 ⬆ <br> Added New v1.22.0!
 * Added battery meter (Being reworked) 
 * Added deep sleep function (Hold down scroll button 6 seconds)
 * Adjusted font size on statusbar (Being reworked)
