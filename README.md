@@ -51,6 +51,24 @@ Here is a simple pic to explain wiring up a micro SD module.
 
 [![](https://github.com/ATOMNFT/Marauder-T-display-TTGO/blob/main/Images/flashbutton.png)](https://atomnft.github.io/Marauder-T-display-TTGO/flash0.html)
 
+## 🔧 Arduino IDE Source Install (ESP32 Arduino Core 3.3.4)
+
+Use the **Espressif Systems ESP32 Arduino core 3.3.4** for source builds. Other core versions may compile differently or fail to include required ESP32 APIs.
+
+1. Install or update [Arduino IDE](https://www.arduino.cc/en/software).
+2. Open **File > Preferences** and add this URL to **Additional boards manager URLs**:
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+3. Open **Tools > Board > Boards Manager**, search for `esp32`, and install **esp32 by Espressif Systems**. Select **version 3.3.4** before closing the Boards Manager.
+4. Install the project libraries, including **TFT_eSPI**, **ArduinoJson**, **NimBLE-Arduino**, **Adafruit NeoPixel**, **JPEGDecoder**, **lv_arduino**, **MicroNMEA**, **AsyncTCP**, **ESPAsyncWebServer**, **SwitchLib**, **LinkedList**, and **EspSoftwareSerial**, using **Library Manager** or the matching repositories in `.github/workflows/build_push.yml`.
+5. Configure the TFT_eSPI library for the TTGO T-Display. It must use `ST7789_2_DRIVER` and the TTGO T-Display pin and backlight settings. The sketch will stop with a clear compile error if the TTGO TFT_eSPI setup is missing or incorrect.
+6. Download this repository and open `esp32_marauder/esp32_marauder.ino`.
+7. In `esp32_marauder/configs.h`, keep `MARAUDER_TTGO_TDISPLAY` enabled and leave the other board targets disabled. This is already the default configuration.
+8. Select **ESP32 Dev Module** under **Tools > Board > ESP32 Arduino**.
+9. Set **Flash Size** to **4MB**, **Partition Scheme** to **Minimal SPIFFS (1.9MB APP/190KB SPIFFS)**, and disable PSRAM unless your specific board revision requires it.
+10. Select the TTGO T-Display USB port under **Tools > Port**, compile the sketch, and upload it.
+
+If the board does not enter upload mode, hold **BOOT**, press and release **RESET**, then release **BOOT** and start the upload again.
+
 </div>
 
 ---
